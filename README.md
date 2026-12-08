@@ -56,6 +56,12 @@ Nous avons implémenté une fonction `write_message()` afin de factoriser les op
 - Relancer l'appel système lorsqu'il est interrompu par un signal (`EINTR`).
 - Signaler les erreurs d'écriture.
 
+message += bytes_written;
+
+length -= (size_t)bytes_written;
+
+La première déplace le pointeur vers les caractères qui n'ont pas encore été écrits. La deuxième actualise le nombre d'octets restants.
+
 La fonction `main()` appelle cette fonction successivement pour afficher le message d'accueil et le prompt. La taille des messages est calculée avec `sizeof() - 1` afin d'exclure le caractère de terminaison `\0`.
 
 **Compilation et validation :**
