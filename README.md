@@ -49,20 +49,49 @@ static const char WELCOME_MESSAGE[] =
 static const char PROMPT[] = "enseash % ";
 ```
 
-Nous avons implémenté une fonction `write_message()` afin de factoriser les opérations d'affichage. Cette fonction permet de :
+Nous avons implémenté une fonction `write_message()` afin de factoriser les opérations d'affichage et de garantir l'écriture complète des messages.
 
-- Vérifier la valeur de retour de `write()`.
-- Gérer les écritures partielles en poursuivant l'écriture des octets restants.
-- Relancer l'appel système lorsqu'il est interrompu par un signal (`EINTR`).
-- Signaler les erreurs d'écriture.
+Cette fonction prend en paramètres un pointeur vers le message et le nombre d'octets à écrire. Une boucle `while (length > 0)` permet de poursuivre l'écriture tant qu'il reste des octets à transmettre.
 
+**Gestion des valeurs de retour de `write()` :**
+
+- `bytes_written < 0` : une erreur s'est produite. Si `errno == EINTR`, l'appel système a été interrompu par un signal et nous le relançons à l'aide de `continue`. Dans les autres cas, la fonction retourne `-1`.
+- `bytes_written == 0` : aucun octet n'a été écrit alors qu'il reste des données à transmettre. Afin d'éviter une boucle infinie, nous définissons `errno` à `EIO` et retournons `-1`.
+- `bytes_written > 0` : l'écriture a progressé. Nous déplaçons le pointeur et actualisons le nombre d'octets restants.
+
+```c
 message += bytes_written;
-
 length -= (size_t)bytes_written;
+```
 
-La première déplace le pointeur vers les caractères qui n'ont pas encore été écrits. La deuxième actualise le nombre d'octets restants.
+Cette dernière opération permet notamment de gérer les écritures partielles, car `write()` ne garantit pas nécessairement l'écriture de tous les octets en un seul appel.
 
-La fonction `main()` appelle cette fonction successivement pour afficher le message d'accueil et le prompt. La taille des messages est calculée avec `sizeof() - 1` afin d'exclure le caractère de terminaison `\0`.
+**Valeurs de retour de `write_message()` :**
+
+| Valeur | Signification |
+|---|---|
+| `0` | Le message a été entièrement écrit. |
+| `-1` | Une erreur empêche de terminer l'écriture. |
+
+Nous avons choisi cette convention pour permettre à la fonction appelante de détecter facilement un échec.
+
+Dans la fonction `main()`, nous appelons successivement `write_message()` pour afficher le message d'accueil et le prompt.
+
+```c
+if (write_message(WELCOME_MESSAGE, sizeof(WELCOME_MESSAGE) - 1) == -1 ||
+    write_message(PROMPT, sizeof(PROMPT) - 1) == -1) {
+    perror("write");
+    return EXIT_FAILURE;
+}
+
+return EXIT_SUCCESS;
+```
+
+La soustraction de `1` permet d'exclure le caractère de terminaison `\0` des chaînes de caractères.
+
+Si l'une des opérations d'affichage échoue, `perror()` affiche un message correspondant à l'erreur rencontrée et le programme se termine avec `EXIT_FAILURE`. Dans le cas contraire, il retourne `EXIT_SUCCESS`.
+
+Cette implémentation permet d'obtenir une fonction d'affichage robuste, réutilisable dans les prochaines questions, tout en respectant les exigences de factorisation du code et de vérification des erreurs des appels système.
 
 **Compilation et validation :**
 
