@@ -375,3 +375,99 @@ Un script de test indépendant permet de provoquer la terminaison du processus f
 
 
 **Code source :** [question4.c](question4.c)
+
+### Question 5 — Mesure du temps d'exécution
+
+**Objectif :**
+
+Compléter les informations affichées dans le prompt en ajoutant le temps d'exécution de la commande précédente, exprimé en millisecondes.
+
+**Implémentation :**
+
+#### Mesure du temps
+
+Nous utilisons la fonction `clock_gettime()`, disponible dans la bibliothèque `time.h`, afin de récupérer les instants de début et de fin d'exécution.
+
+Deux structures `timespec` sont déclarées dans la fonction `execute_command()` :
+
+```c
+struct timespec start;
+struct timespec end;
+```
+
+Chaque structure contient deux champs : `tv_sec` pour les secondes et `tv_nsec` pour les nanosecondes.
+
+Nous avons choisi l'horloge `CLOCK_MONOTONIC`, car elle est adaptée à la mesure des durées et n'est pas affectée par les changements brusques de l'heure du système.
+
+Le premier instant est enregistré avant la création du processus fils :
+
+```c
+clock_gettime(CLOCK_MONOTONIC, &start);
+```
+
+Le second est enregistré après la terminaison du fils et la réussite de `waitpid()` :
+
+```c
+clock_gettime(CLOCK_MONOTONIC, &end);
+```
+
+Les valeurs de retour de ces deux appels sont vérifiées afin de détecter les éventuelles erreurs.
+
+#### Calcul de la durée
+
+Nous avons créé une fonction `calculate_elapsed_ms()` pour calculer la différence entre les deux instants.
+
+```c
+long long elapsed_ns =
+    (long long)(end.tv_sec - start.tv_sec) * NS_PER_SECOND
+    + (end.tv_nsec - start.tv_nsec);
+
+return elapsed_ns / NS_PER_MS;
+```
+
+La différence des secondes est convertie en nanosecondes, puis additionnée à la différence des nanosecondes. La durée totale est ensuite convertie en millisecondes.
+
+Nous effectuons la conversion après avoir additionné les deux différences afin de conserver un calcul correct lorsque la mesure traverse une limite de seconde.
+
+Le type `long long` permet d'éviter les dépassements de capacité d'un entier de 32 bits lors de la manipulation des nanosecondes.
+
+#### Transmission de la durée et affichage
+
+La fonction `execute_command()` reçoit désormais un paramètre supplémentaire :
+
+```c
+static int execute_command(char *command, int *status,
+                           long long *elapsed_ms);
+```
+
+Comme pour l'état de terminaison du processus fils, nous utilisons un passage par adresse afin de transmettre la durée calculée à la fonction `main()`.
+
+La fonction `display_prompt()` est également modifiée pour inclure cette durée dans le format du prompt :
+
+```c
+static const char EXIT_PROMPT_FORMAT[] =
+    "enseash [exit:%d|%lldms] %% ";
+
+static const char SIGNAL_PROMPT_FORMAT[] =
+    "enseash [sign:%d|%lldms] %% ";
+```
+
+Nous conservons ainsi les informations relatives au code de retour ou au signal, tout en ajoutant le temps d'exécution.
+
+
+Afin de vérifier la cohérence de la mesure, nous utilisons des commandes simples ainsi qu'un script contenant la commande `sleep 2`, dont la durée attendue est d'environ 2000 ms.
+
+Nous vérifions également que la durée est correctement affichée lorsqu'un processus se termine par un signal.
+
+**Capture des tests :**
+
+
+<img width="853" height="297" alt="image" src="https://github.com/user-attachments/assets/e5201e7b-402f-4c2f-86ad-26fa1aba9349" />
+
+<img width="146" height="75" alt="image" src="https://github.com/user-attachments/assets/e76d3d79-0d6d-4555-af9a-a1c8e6b45e84" />
+
+<img width="405" height="126" alt="image" src="https://github.com/user-attachments/assets/4c2625f6-93b6-45b9-ac51-a316ab4295a5" />
+
+
+**Code source :** [question5.c](question5.c)
+
