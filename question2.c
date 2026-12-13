@@ -1,4 +1,6 @@
+
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -13,11 +15,12 @@ static const char WELCOME_MESSAGE[] =
 static const char PROMPT[] = "enseash % ";
 static const char COMMAND_TOO_LONG[] = "Command too long.\n";
 
-enum read_result {
-    READ_ERROR = -1,
-    READ_EOF = 0,
-    READ_OK,
-    READ_TOO_LONG
+/* Possible outcomes of reading a command. */
+enum command_status {
+    COMMAND_READY,
+    COMMAND_END,
+    COMMAND_ERROR,
+    COMMAND_OVERFLOW
 };
 
 /*
@@ -30,17 +33,20 @@ static int write_message(const char *message, size_t length)
         ssize_t bytes_written = write(STDOUT_FILENO, message, length);
 
         if (bytes_written < 0) {
+            // Retry if the system call was interrupted by a signal.
             if (errno == EINTR) {
                 continue;
             }
             return -1;
         }
 
+        // Prevent an infinite loop if no progress is made.
         if (bytes_written == 0) {
             errno = EIO;
             return -1;
         }
 
+        // Move to the remaining unwritten bytes.
         message += bytes_written;
         length -= (size_t)bytes_written;
     }
@@ -50,27 +56,33 @@ static int write_message(const char *message, size_t length)
 
 /*
  * Read one command from standard input.
- * Discard excess characters if the command is too long.
+ * Discard excess bytes to keep the next command intact.
  */
-static enum read_result read_command(char *command, size_t capacity)
+static enum command_status read_command(char *command, size_t capacity)
 {
     size_t length = 0;
-    int too_long = 0;
-    char character;
+    bool overflow = false;
 
-    for (;;) {
-        ssize_t bytes_read = read(STDIN_FILENO, &character, 1);
+    while (true) {
+        char character;
 
-        if (bytes_read == -1) {
+        // Read one byte at a time to detect the end of the command.
+        ssize_t count = read(STDIN_FILENO,
+                             &character,
+                             sizeof(character));
+
+        if (count == -1) {
+            // Retry an interrupted read.
             if (errno == EINTR) {
                 continue;
             }
-            return READ_ERROR;
+            return COMMAND_ERROR;
         }
 
-        if (bytes_read == 0) {
-            if (length == 0 && !too_long) {
-                return READ_EOF;
+        // Handle the end of standard input.
+        if (count == 0) {
+            if (length == 0 && !overflow) {
+                return COMMAND_END;
             }
             break;
         }
@@ -79,48 +91,51 @@ static enum read_result read_command(char *command, size_t capacity)
             break;
         }
 
+        // Reserve one byte for the null terminator.
         if (length < capacity - 1) {
             command[length++] = character;
         } else {
-            too_long = 1;
+            // Discard excess bytes until the end of the line.
+            overflow = true;
         }
     }
 
     command[length] = '\0';
 
-    return too_long ? READ_TOO_LONG : READ_OK;
+    return overflow ? COMMAND_OVERFLOW : COMMAND_READY;
 }
 
 /*
- * Execute a command in a child process.
- * The parent waits until the child terminates.
+ * Run a simple command in a child process
+ * and wait for its termination.
  */
-static int execute_command(const char *command)
+static int execute_command(char *command)
 {
-    pid_t pid = fork();
+    pid_t child_pid = fork();
 
-    if (pid == -1) {
+    if (child_pid == -1) {
         perror("fork");
         return -1;
     }
 
-    if (pid == 0) {
-        execlp(command, command, (char *)NULL);
+    // Run the command in the child to preserve the parent shell.
+    if (child_pid == 0) {
+        char *arguments[] = {command, NULL};
 
-        // Executed only if execlp fails.
-        perror("execlp");
+        execvp(command, arguments);
+
+        // Only reached if execvp fails.
+        perror("execvp");
         _exit(EXIT_FAILURE);
     }
 
-    pid_t wait_result;
-
-    do {
-        wait_result = waitpid(pid, NULL, 0);
-    } while (wait_result == -1 && errno == EINTR);
-
-    if (wait_result == -1) {
-        perror("waitpid");
-        return -1;
+    // Wait for the child before displaying a new prompt.
+    // Retry if the waiting system call is interrupted by a signal.
+    while (waitpid(child_pid, NULL, 0) == -1) {
+        if (errno != EINTR) {
+            perror("waitpid");
+            return -1;
+        }
     }
 
     return 0;
@@ -130,6 +145,7 @@ int main(void)
 {
     char command[BUFFER_SIZE];
 
+    // Display the welcome message only once.
     if (write_message(WELCOME_MESSAGE,
                       sizeof(WELCOME_MESSAGE) - 1) == -1) {
         perror("write");
@@ -137,25 +153,26 @@ int main(void)
     }
 
     // Main read-eval-print loop.
-    for (;;) {
+    while (true) {
+
         if (write_message(PROMPT, sizeof(PROMPT) - 1) == -1) {
             perror("write");
             return EXIT_FAILURE;
         }
 
-        enum read_result result =
+        enum command_status result =
             read_command(command, sizeof(command));
 
-        if (result == READ_ERROR) {
+        if (result == COMMAND_ERROR) {
             perror("read");
             return EXIT_FAILURE;
         }
 
-        if (result == READ_EOF) {
+        if (result == COMMAND_END) {
             break;
         }
 
-        if (result == READ_TOO_LONG) {
+        if (result == COMMAND_OVERFLOW) {
             if (write_message(COMMAND_TOO_LONG,
                               sizeof(COMMAND_TOO_LONG) - 1) == -1) {
                 perror("write");
@@ -164,7 +181,7 @@ int main(void)
             continue;
         }
 
-        // Ignore empty commands.
+        // Do not create a child for an empty command.
         if (command[0] == '\0') {
             continue;
         }
@@ -176,5 +193,3 @@ int main(void)
 
     return EXIT_SUCCESS;
 }
-
-
