@@ -223,3 +223,68 @@ La commande `exit` n'est pas encore implémentée à cette étape et sera trait�
 
 
 **Code source :** [question2.c](question2.c)
+
+### Question 3 — Gestion de la sortie du micro-shell
+
+**Objectif :**
+
+Permettre à l'utilisateur de quitter le micro-shell à l'aide de la commande `exit` ou du raccourci Ctrl+D, tout en affichant un message d'au revoir.
+
+**Implémentation :**
+
+#### Gestion de la commande `exit`
+
+Contrairement aux commandes externes, `exit` est une commande interne du shell. Elle doit donc être traitée directement par le processus père, sans créer de processus fils.
+
+Nous utilisons la fonction `strncmp()` de la bibliothèque `string.h` pour comparer la commande saisie à la constante `EXIT_COMMAND`.
+
+```c
+if (strncmp(command, EXIT_COMMAND, sizeof(EXIT_COMMAND)) == 0) {
+    break;
+}
+```
+
+Nous comparons également le caractère de terminaison `\0` afin de reconnaître uniquement la commande `exit` et d'éviter qu'une commande commençant par les mêmes caractères, comme `exit123`, provoque la fermeture du shell.
+
+Lorsque la comparaison réussit, l'instruction `break` permet de quitter la boucle REPL.
+
+#### Gestion de Ctrl+D
+
+Ctrl+D permet de signaler la fin de l'entrée standard (EOF). Sur une ligne vide, l'appel système `read()` retourne alors `0`.
+
+Notre fonction `read_command()` détecte cette situation :
+
+```c
+if (count == 0) {
+    if (length == 0 && !overflow) {
+        return COMMAND_END;
+    }
+    break;
+}
+```
+
+Lorsque le `main()` reçoit `COMMAND_END`, il quitte la boucle principale.
+
+#### Affichage du message d'au revoir
+
+Le message d'au revoir est défini sous forme de constante et affiché après la boucle REPL à l'aide de `write_message()`.
+
+Cette organisation permet de centraliser le traitement de la sortie du shell, quelle que soit la méthode utilisée (`exit` ou Ctrl+D), et d'éviter la duplication du code.
+
+Le programme retourne ensuite `EXIT_SUCCESS` si l'affichage s'est déroulé correctement.
+
+**Compilation et validation :**
+
+```bash
+gcc -Wall -Wextra -Werror question3.c -o enseash
+./enseash
+```
+
+Les tests réalisés portent sur la sortie avec `exit`, la sortie avec Ctrl+D, la comparaison exacte de la commande et la vérification du code de retour du shell.
+
+**Capture des tests :**
+
+<img width="640" height="397" alt="image" src="https://github.com/user-attachments/assets/bd7e7014-bbbf-4a70-9cb0-ef0f0c82d4e5" />
+
+
+**Code source :** [question3.c](question3.c)
