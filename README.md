@@ -112,3 +112,179 @@ Le programme compile sans avertissement et l'affichage obtenu correspond au rés
 
 **Code source :** [question1.c](question1.c)
 
+### Question 2 — Exécution d'une commande simple et retour au prompt
+
+**Objectif :**
+
+Faire évoluer le micro-shell afin de permettre la lecture et l'exécution de commandes simples, sans arguments, et de revenir au prompt après chaque exécution.
+
+**Implémentation :**
+
+Nous conservons la fonction `write_message()` développée dans la question précédente et ajoutons deux nouvelles fonctions : `read_command()` et `execute_command()`.
+
+#### Lecture de la commande
+
+La fonction `read_command()` utilise l'appel système `read()` avec le descripteur `STDIN_FILENO` pour lire les données saisies par l'utilisateur.
+
+```c
+ssize_t count = read(STDIN_FILENO,
+                     &character,
+                     sizeof(character));
+```
+
+Nous avons choisi de lire un octet à la fois afin de détecter précisément la fin de la commande, matérialisée par le caractère `\n`.
+
+Un buffer de 256 octets est utilisé pour stocker la commande. La condition suivante permet de réserver un emplacement pour le caractère de terminaison `\0` :
+
+```c
+if (length < capacity - 1) {
+    command[length++] = character;
+} else {
+    overflow = true;
+}
+```
+
+Si la capacité du buffer est dépassée, les caractères supplémentaires sont lus mais ne sont pas stockés. Cela permet d'éviter un dépassement de mémoire ainsi que l'interprétation des caractères restants comme une nouvelle commande.
+
+La valeur de retour de `read()` est vérifiée. En cas d'interruption par un signal (`EINTR`), l'appel système est renouvelé.
+
+Une énumération `command_status` permet de distinguer les différents résultats de la lecture à l'aide de noms explicites, notamment `COMMAND_READY`, `COMMAND_ERROR` et `COMMAND_OVERFLOW`.
+
+#### Exécution de la commande
+
+La fonction `execute_command()` repose sur trois opérations principales : la création d'un processus fils, l'exécution de la commande et l'attente de sa terminaison.
+
+**Création du processus fils — `fork()`**
+
+```c
+pid_t child_pid = fork();
+```
+
+La valeur retournée par `fork()` permet de distinguer trois situations :
+
+- `-1` : échec de la création du processus.
+- `0` : exécution dans le processus fils.
+- Une valeur positive : exécution dans le processus père, cette valeur correspondant au PID du fils.
+
+L'utilisation d'un processus fils permet d'exécuter une commande sans remplacer le programme du shell principal.
+
+**Exécution du programme — `execvp()`**
+
+Dans le processus fils, nous construisons un tableau contenant le nom de la commande et un pointeur `NULL` indiquant la fin des arguments.
+
+```c
+char *arguments[] = {command, NULL};
+
+execvp(command, arguments);
+```
+
+La fonction `execvp()` permet de rechercher le programme dans les répertoires définis par la variable d'environnement `PATH`, puis de remplacer le programme exécuté par le processus fils.
+
+Nous avons choisi cette fonction afin de faciliter la gestion des commandes avec arguments dans les prochaines questions.
+
+Si `execvp()` échoue, `perror()` affiche l'erreur et `_exit(EXIT_FAILURE)` termine le processus fils sans interrompre le shell principal.
+
+**Attente du processus fils — `waitpid()`**
+
+```c
+while (waitpid(child_pid, NULL, 0) == -1) {
+    if (errno != EINTR) {
+        perror("waitpid");
+        return -1;
+    }
+}
+```
+
+Le processus père effectue une attente bloquante afin de garantir que le prompt suivant ne soit affiché qu'après la terminaison du fils. Cette opération permet également d'éviter la présence de processus zombies.
+
+L'appel est renouvelé en cas d'interruption par un signal (`EINTR`). La fonction retourne `0` lorsque la création et l'attente du fils se sont déroulées correctement, ou `-1` en cas d'erreur de gestion du processus.
+
+#### Boucle REPL
+
+La fonction `main()` est modifiée afin d'intégrer une boucle REPL (*Read-Eval-Print Loop*).
+
+Le message d'accueil est affiché une seule fois. À chaque itération, le programme affiche le prompt, lit la commande, vérifie le résultat de la lecture, puis exécute la commande.
+
+Les commandes vides sont ignorées et les commandes trop longues sont rejetées afin d'éviter des exécutions inutiles ou incorrectes.
+
+**Compilation et validation :**
+
+```bash
+gcc -Wall -Wextra -Werror question2.c -o enseash
+./enseash
+```
+
+Les tests réalisés :
+
+<img width="646" height="338" alt="image" src="https://github.com/user-attachments/assets/b131f504-55d4-46d6-9a90-684dd8ede57f" />
+Le shell reste actif après chaque exécution, y compris lorsqu'une commande inexistante est saisie.
+
+La commande `exit` n'est pas encore implémentée à cette étape et sera traitée dans la question suivante.
+
+
+**Code source :** [question2.c](question2.c)
+
+### Question 3 — Gestion de la sortie du micro-shell
+
+**Objectif :**
+
+Permettre à l'utilisateur de quitter le micro-shell à l'aide de la commande `exit` ou du raccourci Ctrl+D, tout en affichant un message d'au revoir.
+
+**Implémentation :**
+
+#### Gestion de la commande `exit`
+
+Contrairement aux commandes externes, `exit` est une commande interne du shell. Elle doit donc être traitée directement par le processus père, sans créer de processus fils.
+
+Nous utilisons la fonction `strncmp()` de la bibliothèque `string.h` pour comparer la commande saisie à la constante `EXIT_COMMAND`.
+
+```c
+if (strncmp(command, EXIT_COMMAND, sizeof(EXIT_COMMAND)) == 0) {
+    break;
+}
+```
+
+Nous comparons également le caractère de terminaison `\0` afin de reconnaître uniquement la commande `exit` et d'éviter qu'une commande commençant par les mêmes caractères, comme `exit123`, provoque la fermeture du shell.
+
+Lorsque la comparaison réussit, l'instruction `break` permet de quitter la boucle REPL.
+
+#### Gestion de Ctrl+D
+
+Ctrl+D permet de signaler la fin de l'entrée standard (EOF). Sur une ligne vide, l'appel système `read()` retourne alors `0`.
+
+Notre fonction `read_command()` détecte cette situation :
+
+```c
+if (count == 0) {
+    if (length == 0 && !overflow) {
+        return COMMAND_END;
+    }
+    break;
+}
+```
+
+Lorsque le `main()` reçoit `COMMAND_END`, il quitte la boucle principale.
+
+#### Affichage du message d'au revoir
+
+Le message d'au revoir est défini sous forme de constante et affiché après la boucle REPL à l'aide de `write_message()`.
+
+Cette organisation permet de centraliser le traitement de la sortie du shell, quelle que soit la méthode utilisée (`exit` ou Ctrl+D), et d'éviter la duplication du code.
+
+Le programme retourne ensuite `EXIT_SUCCESS` si l'affichage s'est déroulé correctement.
+
+**Compilation et validation :**
+
+```bash
+gcc -Wall -Wextra -Werror question3.c -o enseash
+./enseash
+```
+
+Les tests réalisés portent sur la sortie avec `exit`, la sortie avec Ctrl+D, la comparaison exacte de la commande et la vérification du code de retour du shell.
+
+**Capture des tests :**
+
+<img width="640" height="397" alt="image" src="https://github.com/user-attachments/assets/bd7e7014-bbbf-4a70-9cb0-ef0f0c82d4e5" />
+
+
+**Code source :** [question3.c](question3.c)
