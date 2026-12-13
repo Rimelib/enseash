@@ -288,3 +288,90 @@ Les tests réalisés portent sur la sortie avec `exit`, la sortie avec Ctrl+D, l
 
 
 **Code source :** [question3.c](question3.c)
+
+### Question 4 — Affichage du code de retour ou du signal
+
+**Objectif :**
+
+Enrichir le prompt du micro-shell en affichant le code de retour ou le numéro du signal responsable de la terminaison de la commande précédente.
+
+**Implémentation :**
+
+#### Récupération de l'état de terminaison
+
+Dans les questions précédentes, nous utilisions `waitpid()` uniquement pour attendre la terminaison du processus fils.
+
+Nous modifions désormais la fonction `execute_command()` afin de récupérer également son état de terminaison.
+
+```c
+static int execute_command(char *command, int *status);
+```
+
+Le passage par adresse permet à `waitpid()` de renseigner la variable `status` déclarée dans la fonction `main()`.
+
+```c
+waitpid(child_pid, status, 0);
+```
+
+Nous distinguons ainsi la valeur de retour de `execute_command()`, qui indique le succès ou l'échec de la gestion du processus, de l'état de terminaison de la commande exécutée.
+
+#### Analyse de l'état de terminaison
+
+La variable `status` contient des informations encodées que nous interprétons à l'aide des macros définies dans `sys/wait.h`.
+
+| Macro | Utilisation |
+|---|---|
+| `WIFEXITED(status)` | Vérifier une terminaison normale |
+| `WEXITSTATUS(status)` | Extraire le code de retour |
+| `WIFSIGNALED(status)` | Vérifier une terminaison par signal |
+| `WTERMSIG(status)` | Extraire le numéro du signal |
+
+Nous vérifions systématiquement le type de terminaison avant d'extraire l'information correspondante.
+
+#### Construction du prompt dynamique
+
+Nous introduisons une fonction `display_prompt()` permettant de centraliser la construction et l'affichage du prompt.
+
+Une variable booléenne `has_previous_command` permet de distinguer le lancement initial du shell des situations où une commande a déjà été exécutée.
+
+En fonction du type de terminaison, nous construisons le prompt à l'aide de `snprintf()` :
+
+```c
+if (WIFEXITED(status)) {
+    length = snprintf(prompt, sizeof(prompt),
+                      EXIT_PROMPT_FORMAT,
+                      WEXITSTATUS(status));
+} else if (WIFSIGNALED(status)) {
+    length = snprintf(prompt, sizeof(prompt),
+                      SIGNAL_PROMPT_FORMAT,
+                      WTERMSIG(status));
+}
+```
+
+La fonction `snprintf()` construit la chaîne en mémoire sans l'afficher directement. Sa valeur de retour est vérifiée afin de détecter les erreurs de formatage et les éventuels dépassements de capacité.
+
+L'affichage est ensuite effectué à l'aide de notre fonction `write_message()` développée dans la première question.
+
+Le statut est actualisé après chaque commande exécutée et conservé lorsqu'une commande vide est saisie.
+
+
+Les comportements à vérifier sont les suivants :
+
+| Test | Prompt attendu |
+|---|---|
+| `true` | `enseash [exit:0] %` |
+| `false` | `enseash [exit:1] %` |
+| Commande inexistante | `enseash [exit:1] %` |
+| Processus terminé par SIGKILL | `enseash [sign:9] %` |
+
+Un script de test indépendant permet de provoquer la terminaison du processus fils par un signal et de vérifier que le processus père reste actif.
+
+**Capture des tests :**
+
+<img width="648" height="287" alt="image" src="https://github.com/user-attachments/assets/f003f10a-a3a7-4dd4-bda1-190bcd1fc306" />
+<img width="160" height="71" alt="image" src="https://github.com/user-attachments/assets/7d920e8e-a039-46bd-abf1-f9ab83837345" />
+
+<img width="437" height="178" alt="image" src="https://github.com/user-attachments/assets/dc2fdeb8-135e-4885-9b9b-1307d54dd547" />
+
+
+**Code source :** [question4.c](question4.c)
