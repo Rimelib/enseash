@@ -560,4 +560,95 @@ La commande `sleep 2` permet également de vérifier directement la cohérence d
 **Code source :** [question6.c](question6.c)
 
 
+### Question 7 — Gestion des redirections stdin et stdout
+
+**Objectif :**
+
+Permettre la redirection de l'entrée et de la sortie standard des commandes à l'aide des opérateurs `<` et `>`.
+
+#### Adaptation du parsing
+
+La fonction `split_arguments()` de la question précédente est remplacée par une fonction `parse_command()` permettant de distinguer les arguments du programme et les redirections.
+
+Nous introduisons deux structures : `redirection`, qui contient l'opérateur et le nom du fichier, et `parsed_command`, qui regroupe les arguments et les différentes redirections d'une commande.
+
+```c
+struct redirection {
+    char operator;
+    char *filename;
+};
+```
+
+Lorsqu'un opérateur de redirection est rencontré, la variable `pending` permet d'indiquer que le prochain mot correspond à un nom de fichier et non à un argument du programme.
+
+Le parsing utilise un buffer séparé pour stocker les mots, ce qui permet également de reconnaître les opérateurs lorsqu'ils ne sont pas entourés d'espaces.
+
+Nous vérifions la capacité des tableaux ainsi que la présence d'un nom de fichier après chaque opérateur afin de détecter les erreurs de syntaxe avant l'exécution.
+
+#### Gestion des redirections
+
+Nous avons créé une fonction `redirect_file()` qui repose sur trois opérations principales :
+
+- `open()` : ouverture du fichier concerné.
+- `dup2()` : association du fichier au descripteur standard à rediriger.
+- `close()` : fermeture du descripteur initial devenu inutile.
+
+Pour une redirection d'entrée, le fichier est ouvert avec `O_RDONLY`.
+
+Pour une redirection de sortie, nous utilisons les options suivantes :
+
+```c
+O_WRONLY | O_CREAT | O_TRUNC
+```
+
+Ces options permettent d'ouvrir le fichier en écriture, de le créer s'il n'existe pas et de supprimer son ancien contenu.
+
+Le fichier ouvert est ensuite associé au descripteur `STDIN_FILENO` ou `STDOUT_FILENO` selon le type de redirection.
+
+Les valeurs de retour de `open()`, `dup2()` et `close()` sont vérifiées afin de traiter les erreurs éventuelles.
+
+#### Exécution dans le processus fils
+
+Les redirections sont réalisées après `fork()` et avant `execvp()`, uniquement dans le processus fils.
+
+```c
+for (size_t i = 0; i < parsed->redirection_count; i++) {
+    if (redirect_file(&parsed->redirections[i]) == -1) {
+        _exit(EXIT_FAILURE);
+    }
+}
+
+execvp(parsed->arguments[0], parsed->arguments);
+```
+
+Ce choix permet de modifier les descripteurs du fils sans affecter ceux du shell principal. Le prompt reste ainsi affiché sur le terminal après l'exécution d'une commande redirigée.
+
+En cas d'erreur lors d'une redirection, seul le processus fils est terminé. Le père récupère son état de terminaison et poursuit son exécution.
+
+
+Les tests permettent de vérifier les redirections d'entrée et de sortie, leur utilisation simultanée, l'écrasement des fichiers existants ainsi que la gestion des erreurs.
+
+| Commande | Résultat attendu |
+|---|---|
+| `ls > filelist.txt` | Écriture de la liste des fichiers |
+| `wc -l < filelist.txt` | Affichage du nombre de lignes |
+| `wc -l < filelist.txt > result.txt` | Écriture du résultat dans un fichier |
+| `cat < nonexistent.txt` | Affichage d'une erreur puis retour au prompt |
+| `ls >` | Détection d'une erreur de syntaxe |
+
+**Capture des tests :**
+
+<img width="640" height="332" alt="image" src="https://github.com/user-attachments/assets/678d4699-24d8-42d8-b610-9c0e8296c07d" />
+
+<img width="451" height="88" alt="image" src="https://github.com/user-attachments/assets/7ad570bb-ac1e-4433-b6be-75e2c486fcd4" />
+
+<img width="458" height="97" alt="image" src="https://github.com/user-attachments/assets/87934200-16c0-4f33-b7fb-321613e678fb" />
+
+<img width="382" height="153" alt="image" src="https://github.com/user-attachments/assets/bbe17930-cd6a-4717-8038-8bf990bc38c5" />
+
+<img width="378" height="82" alt="image" src="https://github.com/user-attachments/assets/4ab29efe-3f6f-4679-abf3-6e9cf01e6422" />
+
+
+**Code source :** [question7.c](question7.c)
+
 
