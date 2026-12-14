@@ -471,3 +471,93 @@ Nous vérifions également que la durée est correctement affichée lorsqu'un pr
 
 **Code source :** [question5.c](question5.c)
 
+### Question 6 — Exécution de commandes avec arguments
+
+**Objectif :**
+
+Permettre au micro-shell d'exécuter des commandes comportant un ou plusieurs arguments, tout en conservant les fonctionnalités développées dans les questions précédentes.
+
+**Implémentation :**
+
+#### Découpage de la commande
+
+Dans les questions précédentes, la chaîne saisie par l'utilisateur était directement transmise à `execvp()`. Cette méthode ne permettait pas de distinguer le nom du programme de ses arguments.
+
+Nous avons donc ajouté une fonction `split_arguments()` permettant de découper la commande en plusieurs chaînes de caractères.
+
+```c
+static int split_arguments(char *command, char *arguments[],
+                           size_t capacity);
+```
+
+Les espaces et les tabulations sont considérés comme des séparateurs à l'aide de la fonction `is_separator()`.
+
+Le découpage est réalisé directement dans le buffer `command`. Pour chaque mot rencontré, nous enregistrons son adresse dans le tableau `arguments` :
+
+```c
+arguments[count++] = current;
+```
+
+Nous parcourons ensuite le mot jusqu'au séparateur suivant, que nous remplaçons par le caractère de terminaison `\0`.
+
+```c
+if (*current != '\0') {
+    *current = '\0';
+    current++;
+}
+```
+
+Cette méthode permet de réutiliser le buffer initial sans effectuer de copie supplémentaire des chaînes de caractères.
+
+Les espaces multiples sont ignorés et la capacité du tableau est vérifiée afin d'éviter les dépassements de mémoire.
+
+Enfin, nous ajoutons un pointeur `NULL` pour indiquer la fin du tableau d'arguments.
+
+```c
+arguments[count] = NULL;
+```
+
+La fonction retourne le nombre de mots trouvés ou `-1` en cas d'erreur.
+
+#### Exécution de la commande
+
+La fonction `execute_command()` reçoit désormais le tableau d'arguments au lieu de la chaîne complète.
+
+Dans le processus fils, l'exécution est réalisée avec :
+
+```c
+execvp(arguments[0], arguments);
+```
+
+Le premier élément correspond au programme à exécuter, tandis que le tableau complet contient les différents arguments.
+
+Par exemple, pour la commande `ls -l -a`, le tableau obtenu est :
+
+| Indice | Contenu |
+|---|---|
+| 0 | `ls` |
+| 1 | `-l` |
+| 2 | `-a` |
+| 3 | `NULL` |
+
+Les mécanismes de création du processus fils, d'attente, de récupération du code de retour et de mesure du temps restent inchangés.
+
+#### Adaptation de la boucle REPL
+
+Le découpage est effectué après la lecture de la commande et avant son exécution.
+
+Une commande contenant uniquement des espaces ou des tabulations est ignorée. La commande interne `exit` est reconnue lorsque le tableau contient uniquement ce mot.
+
+
+Les tests permettent de vérifier l'exécution de commandes avec plusieurs arguments, la gestion des espaces multiples et la conservation des fonctionnalités précédentes.
+
+La commande `sleep 2` permet également de vérifier directement la cohérence de la mesure du temps introduite en Q5.
+
+**Capture des tests :**
+
+<img width="432" height="723" alt="image" src="https://github.com/user-attachments/assets/cf5cf5a4-d133-4513-8912-6e8844cbc7ed" />
+
+**Code source :** [question6.c](question6.c)
+
+
+
